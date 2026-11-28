@@ -1,8 +1,8 @@
 // Service Worker: Network-first mit Zeitlimit, offline aus dem Cache; Push-Benachrichtigungen.
-const CACHE = 'schlummi-v19';
+const CACHE = 'schlummi-v20';
 const SHELL = [
   './', 'index.html', 'style.css', 'theme.js', 'app.js', 'store.js', 'sleepdata.js', 'config.js',
-  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'badge-96.png',
   'vendor/supabase-2.119.0.js', 'fonts/bricolage-grotesque-latin-700-normal.woff2',
   'datenschutz.html', 'impressum.html',
 ];
@@ -45,7 +45,7 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(data.title || 'Schlummi', {
     body: data.body || '',
     icon: 'icon-192.png',
-    badge: 'icon-192.png',
+    badge: 'badge-96.png', // einfarbig weiß auf transparent – Android zeigt in der Statusleiste nur die Form
     tag: data.tag || 'schlummi',
     renotify: true,
     data: { url: './' },
