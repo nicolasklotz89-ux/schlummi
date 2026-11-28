@@ -447,7 +447,10 @@ function viewSleeping(plan, now) {
   const s = plan.running;
   // voraussichtliches Aufwachen: Nacht = übliche Aufwachzeit, Schläfchen = Einschlafen + übliche Schläfchenlänge
   let wakeAt = plan.wakeAt;
-  if (!plan.night && wakeAt && wakeAt < now) wakeAt = null; // schon länger als erwartet – keine Zeit in der Vergangenheit anzeigen
+  // Nacht läuft noch, obwohl das Kind sonst seit über einer Stunde wach ist → vermutlich "Aufgewacht" vergessen
+  const overdue = plan.night && wakeAt && !plan.forgotten && now - wakeAt > 60 * MIN;
+  const usualWake = wakeAt;
+  if (wakeAt && wakeAt < now) wakeAt = null; // keine Uhrzeit in der Vergangenheit anzeigen
   return `<section class="sleepview nowv">
       ${BIGMOON}
       <p class="label">${plan.night ? 'Nachtschlaf' : 'Schläfchen'}</p>
@@ -455,6 +458,8 @@ function viewSleeping(plan, now) {
       <p class="sub">eingeschlafen um ${fmtTime(new Date(s.start_at))} · <button data-act="edit-start" data-id="${esc(s.id)}">ändern</button></p>
       ${wakeAt && !plan.forgotten ? `<p class="pillrow">${svg('sun', '', 'width:18px;height:18px;fill:none;stroke:var(--star);stroke-width:1.8')}Schläft voraussichtlich bis <b>${fmtTime(wakeAt)} Uhr</b></p>` : ''}
     </section>
+    ${overdue ? `<div class="notice" role="status"><b>Schon wach?</b> Sonst wacht ${name()} etwa um ${fmtTime(usualWake)} auf. Solange die Nacht läuft, gibt es keine Vorschläge und Erinnerungen.
+      <button class="btn primary small" style="margin-top:10px;width:100%" data-act="wake-at" data-id="${esc(s.id)}" data-t="${usualWake.toISOString()}">Aufwachzeit eintragen</button></div>` : ''}
     ${plan.forgotten ? `<div class="notice" role="status"><b>Läuft schon ${fmtDur(plan.mins)}.</b> Vergessen zu stoppen?
       <button class="link" data-act="edit" data-id="${esc(s.id)}">Aufwachzeit eintragen</button></div>` : ''}
     ${todayCard(plan, now, true)}
@@ -1121,6 +1126,11 @@ document.addEventListener('click', e => {
     case 'start': run(() => startSleep(el.dataset.kind)); break;
     case 'stop': run(stopSleep); break;
     case 'edit': openEditor({ sleep: state.sleeps.find(s => s.id === el.dataset.id) }); break;
+    case 'wake-at': {
+      const s = state.sleeps.find(x => x.id === el.dataset.id);
+      if (s) openEditor({ sleep: { ...s, end_at: el.dataset.t }, focus: 'end' });
+      break;
+    }
     case 'edit-start': openEditor({ sleep: state.sleeps.find(s => s.id === el.dataset.id), mode: 'start' }); break;
     case 'add': openEditor(); break;
     case 'add-on': {

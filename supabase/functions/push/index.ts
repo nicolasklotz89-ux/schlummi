@@ -3,7 +3,7 @@
 // type "sleep": per Trigger – Meldung an die anderen Familienmitglieder bei Einschlafen/Aufwachen (mit Nachtruhe)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { planDay, safeTz, localHour, atClock } from "./sleepdata.js";
+import { planDay, rhythm, isNightSleep, safeTz, localHour, atClock } from "./sleepdata.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -142,13 +142,58 @@ async function onTick() {
   return sent;
 }
 
+// Nacht läuft noch, obwohl das Kind üblicherweise längst wach ist → einmal nachfragen
+// (sonst gibt es den ganzen Vormittag keine Erinnerungen, weil Schlummi annimmt, dass es noch schläft)
+async function onWakeCheck() {
+  const now = new Date();
+  const { data: running, error } = await db.from("sleeps")
+    .select("id, family_id, start_at, end_at, kind").is("end_at", null)
+    .lt("start_at", new Date(now.getTime() - 9 * 3600e3).toISOString());
+  if (error) throw error;
+  let sent = 0;
+  for (const s of running ?? []) {
+    const [{ data: fam }, { data: subs }, { data: hist }] = await Promise.all([
+      db.from("families").select("*").eq("id", s.family_id).maybeSingle(),
+      db.from("push_subscriptions").select("*").eq("family_id", s.family_id).eq("remind", true),
+      db.from("sleeps").select("id, start_at, end_at, kind").eq("family_id", s.family_id)
+        .gt("start_at", new Date(now.getTime() - 15 * 864e5).toISOString()),
+    ]);
+    if (!fam || !subs?.length) continue;
+    for (const sub of subs as Sub[]) {
+      try {
+        const tz = safeTz(sub.tz) || "Europe/Berlin";
+        if (!isNightSleep(s, now, tz, fam)) continue;
+        const r = rhythm(fam, now, hist ?? [], tz);
+        let usual = atClock(now, r.waketime || "07:00", tz);
+        if (usual.getTime() < Date.parse(s.start_at)) continue;
+        if (now.getTime() < usual.getTime() + 60 * 6e4) continue;      // erst 1 h nach der üblichen Aufwachzeit
+        if (localHour(now, tz) >= 15) continue;                          // nicht mehr am Nachmittag
+        const { data: ins } = await db.from("push_log")
+          .upsert({ subscription_id: sub.id, sleep_id: s.id, kind: "wakecheck" },
+            { onConflict: "subscription_id,sleep_id,kind", ignoreDuplicates: true }).select();
+        if (!ins?.length) continue;
+        const ok = await send(sub, {
+          title: `Ist ${fam.child_name} schon wach?`,
+          body: `Die Nacht läuft in Schlummi noch. Bitte „Aufgewacht“ eintragen – sonst gibt es heute keine Erinnerungen.`,
+          tag: "wakecheck",
+        });
+        if (ok) sent++;
+        else await db.from("push_log").delete().match({ subscription_id: sub.id, sleep_id: s.id, kind: "wakecheck" });
+      } catch (e) {
+        console.error("wakecheck failed", sub.id, e);
+      }
+    }
+  }
+  return sent;
+}
+
 Deno.serve(async (req) => {
   let c: Record<string, string>;
   try { c = await config(); } catch (e) { console.error("config", e); return Response.json({ ok: false }, { status: 500 }); }
   if (!sameSecret(req.headers.get("x-cron-secret"), c.cron_secret)) return new Response("unauthorized", { status: 401 });
   try {
     const body = await req.json().catch(() => ({}));
-    const sent = body.type === "sleep" ? await onSleep(body) : await onTick();
+    const sent = body.type === "sleep" ? await onSleep(body) : (await onTick()) + (await onWakeCheck());
     return Response.json({ ok: true, sent });
   } catch (e) {
     console.error(e);
