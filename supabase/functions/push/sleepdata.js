@@ -398,7 +398,9 @@ export function planDay(family, sleeps, now = new Date(), tzIn) {
   const nowH = localHour(now, tz);
   const nightNowStart = r.bedtime ? hoursOf(r.bedtime) : 19;
   const nightNowEnd = r.waketime ? Math.max(4.5, hoursOf(r.waketime)) : 6;
-  if (night(last) && inRange(nowH, nightNowStart, nightNowEnd)) {
+  // Nach einer vollen Nacht (mind. 8 h) und ab 5 Uhr gilt der Tag als begonnen – auch wenn das Kind früher als sonst wach ist
+  const fullNight = night(last) && durMin(last, now) >= 8 * 60 && nowH >= 5 && nowH < 12;
+  if (night(last) && !fullNight && inRange(nowH, nightNowStart, nightNowEnd)) {
     return { kind: 'night', r, last, lastEnd, awake };
   }
 

@@ -240,3 +240,18 @@ test('Schlafenszeit: nach sehr spätem Schläfchen nie mit zu kurzer Wachzeit da
   assert.ok((p.next.target - L('2026-11-11T17:00')) / 6e4 >= 0.8 * 210, 'genug Wachzeit vor der Nacht');
   assert.ok(hm(p.next.target) > '20:00', `später als sonst: ${hm(p.next.target)}`);
 });
+
+test('Früh aufgewacht nach voller Nacht: Tag beginnt, Schläfchen wird vorgeschlagen', () => {
+  const toddler = { birthdate: '2025-08-14', naps_per_day: 1 };
+  const sleeps = [];
+  for (let d = 1; d <= 10; d++) {
+    const day = `2026-11-${String(d).padStart(2, '0')}`, next = `2026-11-${String(d + 1).padStart(2, '0')}`;
+    sleeps.push(sl(`${day}T12:30`, `${day}T14:00`), sl(`${day}T19:30`, `${next}T07:15`));
+  }
+  sleeps.splice(-1, 1, sl('2026-11-10T19:30', '2026-11-11T06:10')); // heute schon um 6:10 wach (10 h 40 Nacht)
+  const p = planDay(toddler, sleeps, L('2026-11-11T06:40'), TZ);
+  assert.equal(p.kind, 'nap');
+  // nach kurzer Nacht (bis 2:00) bleibt es Nacht
+  const q = planDay(toddler, [...sleeps.slice(0, -1), sl('2026-11-10T19:30', '2026-11-11T02:00')], L('2026-11-11T02:30'), TZ);
+  assert.equal(q.kind, 'night');
+});
